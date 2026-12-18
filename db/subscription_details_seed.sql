@@ -1,0 +1,71 @@
+INSERT INTO subscription_details (
+    code,
+    name,
+    tagline,
+    description,
+    "maxUsers",
+    "durationDays",
+    coverage,
+    services,
+    active,
+    "sortOrder",
+    "createdAt",
+    "updatedAt"
+) VALUES
+(
+    'BRONZE',
+    'Bronze',
+    'Monitor',
+    'Essential visibility for teams that need monitoring and notifications.',
+    10000,
+    30,
+    '9 AM–5 PM IST · Weekdays',
+    'Azure resource & health monitoring, Alert monitoring and notification, Basic availability monitoring, Basic cost monitoring, Backup status monitoring, Basic Azure security alerts, Azure Advisor recommendations, Monthly report and basic dashboard',
+    TRUE,
+    1,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
+),
+(
+    'SILVER',
+    'Silver',
+    'Manage',
+    'Structured operational support with investigation and guided optimization.',
+    10000,
+    30,
+    '9 AM–8 PM IST · Weekdays',
+    'Everything in Bronze, Advanced monitoring and health checks, Alert triage and investigation, Incident logging and coordination, Monthly cost recommendations, Backup failure and DR status checks, Patch assessment, Security guidance and access reviews, Vulnerability reporting and basic automation, Operational dashboard and monthly review',
+    TRUE,
+    2,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
+),
+(
+    'GOLD',
+    'Gold',
+    'Optimize & Secure',
+    'Round-the-clock proactive operations for business-critical Azure environments.',
+    10000,
+    30,
+    '24×7 coverage',
+    'Everything in Silver, 24×7 proactive monitoring, In-scope incident management and remediation, Continuous FinOps optimization, Recovery validation and DR readiness, Patch scheduling and management, Continuous security monitoring, IAM governance and vulnerability coordination, Commitment optimization and approved automation, Executive dashboard and quarterly reviews',
+    TRUE,
+    3,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
+),
+(
+    'TRIAL',
+    'Trial',
+    'Evaluate',
+    'A 30-day evaluation of essential Azure monitoring before choosing a paid plan.',
+    10000,
+    30,
+    '9 AM–5 PM IST · Weekdays',
+    'Azure resource & health monitoring, Alert monitoring and notification, Basic availability monitoring, Basic cost monitoring',
+    TRUE,
+    4,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (code) DO NOTHING;

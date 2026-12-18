@@ -1,0 +1,8 @@
+# Copy to application.properties (gitignored) and adjust for your environment.
+
+spring.datasource.url=jdbc:postgresql://localhost:5432/zensus
+spring.datasource.username=postgres
+spring.datasource.password=postgres
+
+# AES key material for encrypting organization_users.client_secret at rest.
+zensus.crypto.secret-key=use-a-long-random-string-here
