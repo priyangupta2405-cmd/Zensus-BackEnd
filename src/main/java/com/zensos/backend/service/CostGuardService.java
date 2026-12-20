@@ -21,6 +21,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import org.bson.types.ObjectId;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -69,19 +70,43 @@ public class CostGuardService {
         String lockKey = mysqlTenantId + ":" + normalizedSubscriptionId;
         Object lock = snapshotLocks.computeIfAbsent(lockKey, ignored -> new Object());
         synchronized (lock) {
-            snapshot.setLatest(false);
-            snapshot = snapshotRepository.save(snapshot);
-            Query previousLatest = Query.query(Criteria.where("mysqlTenantId")
+            Query reportIdentity = Query.query(Criteria.where("mysqlTenantId")
+                    .is(mysqlTenantId)
+                    .and("subscriptionId")
+                    .is(normalizedSubscriptionId)
+                    .and("reportCategory")
+                    .is(REPORT_CATEGORY));
+            Update update = new Update()
+                    .set("mysqlTenantId", snapshot.getMysqlTenantId())
+                    .set("subscriptionId", snapshot.getSubscriptionId())
+                    .set("reportCategory", snapshot.getReportCategory())
+                    .set("reportType", snapshot.getReportType())
+                    .set("currency", snapshot.getCurrency())
+                    .set("summary", snapshot.getSummary())
+                    .set("topServices", snapshot.getTopServices())
+                    .set("isLatest", true)
+                    .set("status", snapshot.getStatus())
+                    .set("syncedAt", snapshot.getSyncedAt());
+            ReportSnapshot saved = mongoTemplate.findAndModify(
+                    reportIdentity,
+                    update,
+                    FindAndModifyOptions.options().upsert(true).returnNew(true),
+                    ReportSnapshot.class);
+
+            if (saved == null) {
+                throw new IllegalStateException("Cost Guard report upsert did not return a snapshot.");
+            }
+
+            Query olderSnapshots = Query.query(Criteria.where("mysqlTenantId")
                     .is(mysqlTenantId)
                     .and("subscriptionId")
                     .is(normalizedSubscriptionId)
                     .and("reportCategory")
                     .is(REPORT_CATEGORY)
-                    .and("isLatest")
-                    .is(true));
-            mongoTemplate.updateMulti(previousLatest, Update.update("isLatest", false), ReportSnapshot.class);
-            snapshot.setLatest(true);
-            return snapshotRepository.save(snapshot);
+                    .and("_id")
+                    .ne(saved.getId()));
+            mongoTemplate.remove(olderSnapshots, ReportSnapshot.class);
+            return saved;
         }
     }
 
