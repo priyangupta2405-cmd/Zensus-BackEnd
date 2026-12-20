@@ -1,6 +1,7 @@
 package com.zensos.backend.controller;
 
 import com.zensos.backend.dto.ApiResponse;
+import com.zensos.backend.service.CostGuardSyncException;
 import com.zensos.backend.service.EmailDeliveryException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class RestExceptionHandler {
+
+    @ExceptionHandler(CostGuardSyncException.class)
+    public ResponseEntity<ApiResponse> handleCostGuard(CostGuardSyncException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ApiResponse.error(ex.getMessage()));
+    }
 
     @ExceptionHandler(EmailDeliveryException.class)
     public ResponseEntity<ApiResponse> handleEmail(EmailDeliveryException ex) {

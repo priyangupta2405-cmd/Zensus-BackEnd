@@ -1,0 +1,13 @@
+spring:
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/zenAiOps}
+      auto-index-creation: true
+
+azure:
+  cost-guard:
+    tenant-id: ${AZURE_TENANT_ID:}
+    client-id: ${AZURE_CLIENT_ID:}
+    client-secret: ${AZURE_CLIENT_SECRET:}
+    token-scope: https://management.azure.com/.default
+    fallback-monthly-budget: ${AZURE_COST_GUARD_FALLBACK_MONTHLY_BUDGET:100000}

@@ -121,7 +121,29 @@ public class AzureConnectionService {
         if (membership == null || !"active".equalsIgnoreCase(membership.getStatus())) {
             return AzureSubscriptionsResponse.error("You are not an active member of this organization");
         }
-        Map<String, Object> azureResult = azureManagementClient.listSubscriptions(request.getAccessToken());
+        String accessToken = request.getAccessToken();
+        if (request.isUseStoredCredentials()) {
+            if (!hasStoredAzureCredentials(membership)) {
+                return AzureSubscriptionsResponse.error("Azure credentials are not configured.");
+            }
+            Map<String, Object> tokenResult = azureMicrosoftTokenClient.requestClientCredentialsToken(
+                    membership.getTenantId(),
+                    membership.getClientId(),
+                    secretProtectionService.decrypt(membership.getClientSecret()),
+                    AzureMicrosoftTokenClient.MANAGEMENT_SCOPE);
+            if (!Boolean.TRUE.equals(tokenResult.get("success"))) {
+                Object message = tokenResult.get("message");
+                return AzureSubscriptionsResponse.error(
+                        message == null ? "Unable to refresh Azure Management token" : message.toString());
+            }
+            accessToken = tokenResult.get("accessToken") == null
+                    ? ""
+                    : tokenResult.get("accessToken").toString();
+        } else if (accessToken == null || accessToken.isBlank()) {
+            return AzureSubscriptionsResponse.error("Access token is required");
+        }
+
+        Map<String, Object> azureResult = azureManagementClient.listSubscriptions(accessToken);
         boolean success = Boolean.TRUE.equals(azureResult.get("success"));
         if (!success) {
             Object message = azureResult.get("message");
