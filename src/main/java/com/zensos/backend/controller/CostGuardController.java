@@ -25,15 +25,17 @@ public class CostGuardController {
 
     @GetMapping
     public ResponseEntity<ReportSnapshot> getLatest(
-            @RequestParam @Positive Long mysqlTenantId,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @NotBlank String email,
             @RequestParam @NotBlank String subscriptionId) {
-        return ResponseEntity.of(costGuardService.getLatest(mysqlTenantId, subscriptionId));
+        return ResponseEntity.of(costGuardService.getLatest(organizationId, email, subscriptionId));
     }
 
     @PostMapping("/sync")
     public ReportSnapshot sync(
-            @RequestParam @Positive Long mysqlTenantId,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @NotBlank String email,
             @RequestParam @NotBlank String subscriptionId) {
-        return costGuardService.sync(mysqlTenantId, subscriptionId);
+        return costGuardService.sync(organizationId, email, subscriptionId);
     }
 }

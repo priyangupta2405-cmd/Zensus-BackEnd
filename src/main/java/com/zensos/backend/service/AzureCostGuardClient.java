@@ -51,8 +51,14 @@ public class AzureCostGuardClient {
         this.objectMapper = objectMapper;
     }
 
-    public AzureCostGuardData load(String subscriptionId, LocalDate monthStart, LocalDate monthEnd) {
-        String accessToken = getAccessToken();
+    public AzureCostGuardData load(
+            String subscriptionId,
+            LocalDate monthStart,
+            LocalDate monthEnd,
+            String tenantId,
+            String clientId,
+            String clientSecret) {
+        String accessToken = getAccessToken(tenantId, clientId, clientSecret);
         JsonNode actualResponse = postQuery(subscriptionId, accessToken, monthToDateBody(false));
         JsonNode forecastResponse = postForecast(subscriptionId, accessToken, monthStart, monthEnd);
         JsonNode serviceResponse = postQuery(subscriptionId, accessToken, monthToDateBody(true));
@@ -65,17 +71,15 @@ public class AzureCostGuardClient {
                 budget);
     }
 
-    private String getAccessToken() {
-        if (isBlank(properties.getTenantId())
-                || isBlank(properties.getClientId())
-                || isBlank(properties.getClientSecret())) {
+    private String getAccessToken(String tenantId, String clientId, String clientSecret) {
+        if (isBlank(tenantId) || isBlank(clientId) || isBlank(clientSecret)) {
             throw new CostGuardSyncException(
-                    "Azure Cost Guard credentials are not configured. Set AZURE_TENANT_ID, AZURE_CLIENT_ID, and AZURE_CLIENT_SECRET.");
+                    "Azure Cost Guard credentials are not configured for this organization.");
         }
         Map<String, Object> response = tokenClient.requestClientCredentialsToken(
-                properties.getTenantId(),
-                properties.getClientId(),
-                properties.getClientSecret(),
+                tenantId,
+                clientId,
+                clientSecret,
                 properties.getTokenScope());
         if (!Boolean.TRUE.equals(response.get("success")) || isBlank((String) response.get("accessToken"))) {
             String message = String.valueOf(response.getOrDefault("message", "Azure token request failed."));

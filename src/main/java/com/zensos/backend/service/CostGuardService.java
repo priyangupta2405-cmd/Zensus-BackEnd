@@ -1,7 +1,12 @@
 package com.zensos.backend.service;
 
+import com.zensos.backend.entity.OrganizationUser;
 import com.zensos.backend.entity.ReportSnapshot;
+import com.zensos.backend.entity.User;
+import com.zensos.backend.repository.OrganizationUserRepository;
 import com.zensos.backend.repository.ReportSnapshotRepository;
+import com.zensos.backend.repository.UserRepository;
+import com.zensos.backend.security.SecretProtectionService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
@@ -26,7 +31,9 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.util.StringUtils;
 
 @Service
@@ -39,30 +46,51 @@ public class CostGuardService {
 
     private final AzureCostGuardClient azureClient;
     private final ReportSnapshotRepository snapshotRepository;
+    private final OrganizationUserRepository organizationUserRepository;
+    private final UserRepository userRepository;
+    private final SecretProtectionService secretProtectionService;
     private final MongoTemplate mongoTemplate;
     private final ConcurrentMap<String, Object> snapshotLocks = new ConcurrentHashMap<>();
 
     public CostGuardService(
             AzureCostGuardClient azureClient,
             ReportSnapshotRepository snapshotRepository,
+            OrganizationUserRepository organizationUserRepository,
+            UserRepository userRepository,
+            SecretProtectionService secretProtectionService,
             MongoTemplate mongoTemplate) {
         this.azureClient = azureClient;
         this.snapshotRepository = snapshotRepository;
+        this.organizationUserRepository = organizationUserRepository;
+        this.userRepository = userRepository;
+        this.secretProtectionService = secretProtectionService;
         this.mongoTemplate = mongoTemplate;
     }
 
-    public ReportSnapshot sync(Long mysqlTenantId, String subscriptionId) {
-        if (mysqlTenantId == null || mysqlTenantId <= 0) {
-            throw new CostGuardSyncException("mysqlTenantId must be a positive number.");
-        }
+    public ReportSnapshot sync(Long organizationId, String email, String subscriptionId) {
         if (!StringUtils.hasText(subscriptionId)) {
             throw new CostGuardSyncException("subscriptionId is required.");
         }
+        OrganizationUser membership = findActiveMembership(organizationId, email);
+        String tenantId = requireCredential(membership.getTenantId(), "Tenant ID");
+        String clientId = requireCredential(membership.getClientId(), "Client ID");
+        String storedSecret = requireCredential(membership.getClientSecret(), "Client Secret");
+        String clientSecret = secretProtectionService.decrypt(storedSecret);
+        if (!StringUtils.hasText(clientSecret)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Azure Client Secret is not configured.");
+        }
+
+        Long mysqlTenantId = membership.getOrganizationId();
         String normalizedSubscriptionId = subscriptionId.trim();
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         YearMonth currentMonth = YearMonth.from(today);
         AzureCostGuardClient.AzureCostGuardData azureData = azureClient.load(
-                normalizedSubscriptionId, currentMonth.atDay(1), currentMonth.atEndOfMonth());
+                normalizedSubscriptionId,
+                currentMonth.atDay(1),
+                currentMonth.atEndOfMonth(),
+                tenantId,
+                clientId,
+                clientSecret);
 
         Aggregates aggregates = aggregate(azureData, today, currentMonth);
         Instant syncedAt = Instant.now();
@@ -110,9 +138,36 @@ public class CostGuardService {
         }
     }
 
-    public Optional<ReportSnapshot> getLatest(Long mysqlTenantId, String subscriptionId) {
+    public Optional<ReportSnapshot> getLatest(Long organizationId, String email, String subscriptionId) {
+        OrganizationUser membership = findActiveMembership(organizationId, email);
         return snapshotRepository.findFirstByMysqlTenantIdAndSubscriptionIdAndReportCategoryAndIsLatestTrue(
-                mysqlTenantId, subscriptionId.trim(), REPORT_CATEGORY);
+                membership.getOrganizationId(), subscriptionId.trim(), REPORT_CATEGORY);
+    }
+
+    private OrganizationUser findActiveMembership(Long organizationId, String email) {
+        if (organizationId == null || organizationId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "organizationId must be a positive number.");
+        }
+        if (!StringUtils.hasText(email)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email is required.");
+        }
+        User user = userRepository.findByEmailId(email.trim().toLowerCase(Locale.ROOT))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Active membership was not found."));
+        OrganizationUser membership = organizationUserRepository
+                .findByOrganizationIdAndUserId(organizationId, user.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Active membership was not found."));
+        if (!"active".equalsIgnoreCase(membership.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Active membership was not found.");
+        }
+        return membership;
+    }
+
+    private String requireCredential(String value, String label) {
+        if (!StringUtils.hasText(value)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Azure credentials are incomplete. " + label + " is not configured.");
+        }
+        return value.trim();
     }
 
     private Aggregates aggregate(
