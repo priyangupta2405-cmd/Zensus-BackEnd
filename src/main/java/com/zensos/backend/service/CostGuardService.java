@@ -170,7 +170,7 @@ public class CostGuardService {
         return value.trim();
     }
 
-    private Aggregates aggregate(
+    Aggregates aggregate(
             AzureCostGuardClient.AzureCostGuardData data, LocalDate today, YearMonth currentMonth) {
         TreeMap<LocalDate, BigDecimal> actualByDate = new TreeMap<>();
         BigDecimal mtdCost = ZERO;
@@ -179,26 +179,31 @@ public class CostGuardService {
             actualByDate.merge(row.date(), row.cost(), BigDecimal::add);
         }
 
-        List<Map.Entry<LocalDate, BigDecimal>> completedActualDays = actualByDate.entrySet().stream()
-                .filter(entry -> entry.getKey().isBefore(today))
+        List<AzureCostGuardClient.DailyCost> forecastActuals = data.forecastActualCosts().stream()
+                .sorted(Comparator.comparing(AzureCostGuardClient.DailyCost::date))
                 .toList();
-        BigDecimal completedActualTotal = completedActualDays.stream()
-                .map(Map.Entry::getValue)
-                .reduce(ZERO, BigDecimal::add);
-        BigDecimal averageDaily = completedActualDays.isEmpty()
+        long completedDays = forecastActuals.stream()
+                .map(AzureCostGuardClient.DailyCost::date)
+                .distinct()
+                .count();
+        BigDecimal averageDaily = completedDays == 0
                 ? ZERO
-            : mtdCost.divide(BigDecimal.valueOf(completedActualDays.size()), 8, RoundingMode.HALF_UP);
+                : mtdCost.divide(BigDecimal.valueOf(completedDays), 8, RoundingMode.HALF_UP);
 
-        List<Map.Entry<LocalDate, BigDecimal>> lastSevenDays = completedActualDays.stream()
-                .skip(Math.max(0, completedActualDays.size() - 7L))
+        List<AzureCostGuardClient.DailyCost> lastSevenActuals = forecastActuals.stream()
+                .skip(Math.max(0, forecastActuals.size() - 7L))
                 .toList();
-        BigDecimal lastSevenAverage = lastSevenDays.isEmpty()
+        BigDecimal lastSevenAverage = lastSevenActuals.isEmpty()
                 ? ZERO
-                : lastSevenDays.stream()
-                        .map(Map.Entry::getValue)
+                : lastSevenActuals.stream()
+                        .map(AzureCostGuardClient.DailyCost::cost)
                         .reduce(ZERO, BigDecimal::add)
-                        .divide(BigDecimal.valueOf(lastSevenDays.size()), 8, RoundingMode.HALF_UP);
+                        .divide(BigDecimal.valueOf(lastSevenActuals.size()), 8, RoundingMode.HALF_UP);
 
+        BigDecimal completedActualTotal = forecastActuals.stream()
+                .filter(row -> !row.date().equals(today))
+                .map(AzureCostGuardClient.DailyCost::cost)
+                .reduce(ZERO, BigDecimal::add);
         BigDecimal azureForecast = completedActualTotal;
         for (AzureCostGuardClient.DailyCost row : data.forecastCosts()) {
             if (!row.date().isBefore(today) && !row.date().isAfter(currentMonth.atEndOfMonth())) {
@@ -208,8 +213,10 @@ public class CostGuardService {
 
         BigDecimal yesterdaySpend = actualByDate.getOrDefault(today.minusDays(1), ZERO);
         int daysRemaining = currentMonth.lengthOfMonth() - today.getDayOfMonth() + 1;
-        BigDecimal baselineForecast = mtdCost.add(averageDaily.multiply(BigDecimal.valueOf(daysRemaining)));
-        BigDecimal recentTrendForecast = mtdCost.add(lastSevenAverage.multiply(BigDecimal.valueOf(daysRemaining)));
+        BigDecimal baselineForecast = mtdCost.add(
+            averageDaily.multiply(BigDecimal.valueOf(daysRemaining)));
+        BigDecimal recentTrendForecast = mtdCost.add(
+            lastSevenAverage.multiply(BigDecimal.valueOf(daysRemaining)));
         BigDecimal zenAiOpsPrediction = baselineForecast.multiply(new BigDecimal("0.30"))
                 .add(recentTrendForecast.multiply(new BigDecimal("0.70")));
         BigDecimal monthlyBudget = data.monthlyBudget() == null ? ZERO : data.monthlyBudget();
@@ -238,9 +245,9 @@ public class CostGuardService {
         } else {
             riskStatus = "NORMAL";
         }
-        String trendDirection = trendPercent.compareTo(ZERO) > 0
+        String trendDirection = trendPercent.compareTo(new BigDecimal("5")) > 0
                 ? "UP"
-                : trendPercent.compareTo(ZERO) < 0 ? "DOWN" : "STABLE";
+            : trendPercent.compareTo(new BigDecimal("-5")) < 0 ? "DOWN" : "STABLE";
         return new Aggregates(
                 mtdCost,
                 yesterdaySpend,
@@ -333,9 +340,13 @@ public class CostGuardService {
     }
 
     static String trendSummary(BigDecimal trendPercent) {
-        return trendPercent.compareTo(ZERO) > 0
-                ? "Daily spend is running above the trailing 7-day average, putting upward pressure on the month-end projection."
-                : "Daily spend is running below the trailing 7-day average, easing pressure on the month-end projection.";
+        if (trendPercent.compareTo(new BigDecimal("5")) > 0) {
+            return "Daily spend is running above the trailing 7-day average, putting upward pressure on the month-end projection.";
+        }
+        if (trendPercent.compareTo(new BigDecimal("-5")) < 0) {
+            return "Daily spend is running below the trailing 7-day average, easing pressure on the month-end projection.";
+        }
+        return "Daily spend is stable relative to the trailing 7-day average.";
     }
 
     static String riskMessage(BigDecimal predictedOverrun) {
@@ -351,7 +362,7 @@ public class CostGuardService {
         return "₹" + formatter.format(value.setScale(0, RoundingMode.HALF_UP));
     }
 
-    private record Aggregates(
+    record Aggregates(
             BigDecimal mtdCost,
             BigDecimal yesterdaySpend,
             BigDecimal azureForecast,

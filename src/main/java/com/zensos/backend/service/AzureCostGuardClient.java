@@ -61,12 +61,14 @@ public class AzureCostGuardClient {
         String accessToken = getAccessToken(tenantId, clientId, clientSecret);
         JsonNode actualResponse = postQuery(subscriptionId, accessToken, monthToDateBody(false));
         JsonNode forecastResponse = postForecast(subscriptionId, accessToken, monthStart, monthEnd);
+        ForecastDailyCosts forecastData = parseForecastCosts(forecastResponse);
         JsonNode serviceResponse = postQuery(subscriptionId, accessToken, monthToDateBody(true));
         BigDecimal budget = getBudget(subscriptionId, accessToken);
 
         return new AzureCostGuardData(
                 parseDailyCosts(actualResponse),
-                parseDailyCosts(forecastResponse),
+            forecastData.actualCosts(),
+            forecastData.forecastCosts(),
                 parseServiceCosts(serviceResponse),
                 budget);
     }
@@ -200,12 +202,30 @@ public class AzureCostGuardClient {
     }
 
     private List<DailyCost> parseDailyCosts(JsonNode response) {
-        List<DailyCost> result = new ArrayList<>();
+        return parseDailyCosts(table(response), -1, null);
+    }
+
+    ForecastDailyCosts parseForecastCosts(JsonNode response) {
         Table table = table(response);
+        int statusIndex = findColumn(table.columns(), "coststatus");
+        if (statusIndex < 0) {
+            throw new CostGuardSyncException("Azure Cost Management forecast response did not include CostStatus.");
+        }
+        return new ForecastDailyCosts(
+                parseDailyCosts(table, statusIndex, "Actual"),
+                parseDailyCosts(table, statusIndex, "Forecast"));
+    }
+
+    private List<DailyCost> parseDailyCosts(Table table, int statusIndex, String requiredStatus) {
+        List<DailyCost> result = new ArrayList<>();
         int dateIndex = findColumn(table.columns(), "usagedate", "date", "usagestartdate", "billingdate");
         int costIndex = findColumn(table.columns(), "pretaxcost", "forecastcost", "cost", "totalcost");
         for (JsonNode row : table.rows()) {
             if (!row.isArray() || row.isEmpty()) {
+                continue;
+            }
+            if (statusIndex >= 0
+                    && (row.size() <= statusIndex || !requiredStatus.equalsIgnoreCase(row.get(statusIndex).asText().trim()))) {
                 continue;
             }
             int resolvedCostIndex = costIndex >= 0 ? costIndex : firstNumericIndex(row);
@@ -333,9 +353,12 @@ public class AzureCostGuardClient {
 
     public record AzureCostGuardData(
             List<DailyCost> actualCosts,
+            List<DailyCost> forecastActualCosts,
             List<DailyCost> forecastCosts,
             List<ServiceCost> serviceCosts,
             BigDecimal monthlyBudget) {}
+
+        record ForecastDailyCosts(List<DailyCost> actualCosts, List<DailyCost> forecastCosts) {}
 
     public record DailyCost(LocalDate date, BigDecimal cost) {}
 

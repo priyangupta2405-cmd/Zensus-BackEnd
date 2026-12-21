@@ -15,13 +15,16 @@ class CostGuardServiceNarrativeTest {
     }
 
     @Test
-    void trendSummaryDistinguishesPositiveFromNonPositiveTrend() {
+    void trendSummaryUsesFivePercentDirectionThresholds() {
         assertEquals(
                 "Daily spend is running above the trailing 7-day average, putting upward pressure on the month-end projection.",
-                CostGuardService.trendSummary(new BigDecimal("0.01")));
+                CostGuardService.trendSummary(new BigDecimal("5.01")));
         assertEquals(
                 "Daily spend is running below the trailing 7-day average, easing pressure on the month-end projection.",
-                CostGuardService.trendSummary(BigDecimal.ZERO));
+                CostGuardService.trendSummary(new BigDecimal("-5.01")));
+        assertEquals(
+                "Daily spend is stable relative to the trailing 7-day average.",
+                CostGuardService.trendSummary(new BigDecimal("2.00")));
     }
 
     @Test
